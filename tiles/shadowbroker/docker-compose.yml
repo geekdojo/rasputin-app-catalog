@@ -10,7 +10,7 @@
 # here. Turning it on is an informed choice, made once, by the owner.
 services:
   backend:
-    image: ghcr.io/bigbodycobain/shadowbroker-backend:0.9.84@sha256:8b4bfdc01da491c37c0523ffbcb5dc3beb29324805abd35fcef436ae11511f18
+    image: ghcr.io/bigbodycobain/shadowbroker-backend:0.9.86@sha256:d6584d4217183c17cab0c276ff907e89ea5a32e26529fbb0dea1eb44ab1a51ea
     restart: unless-stopped
     environment:
       # Infonet OFF. See the header — these five are the whole switch.
@@ -35,7 +35,7 @@ services:
       - "8200:8000"
 
   frontend:
-    image: ghcr.io/bigbodycobain/shadowbroker-frontend:0.9.84@sha256:c509735c2a0ba75f300db82e16270bc983fb11c33f57f4c027cba4b9721bb48f
+    image: ghcr.io/bigbodycobain/shadowbroker-frontend:0.9.86@sha256:709a7c46ba0045fc41c3e989dd598596363f95f4639fb7ecebf37a760e6e9a3d
     restart: unless-stopped
     depends_on:
       - backend

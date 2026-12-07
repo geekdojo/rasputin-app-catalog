@@ -3,7 +3,7 @@
 # provisional until the tile clears the hardware bench.
 services:
   karakeep:
-    image: ghcr.io/karakeep-app/karakeep:0.35.0@sha256:6f7d32ef296ddf1fc7c67ff56b8a201b7006a6a47b92b202afee1338841b353d
+    image: ghcr.io/karakeep-app/karakeep:0.36.0@sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2
     restart: unless-stopped
     depends_on:
       - meilisearch
@@ -26,7 +26,7 @@ services:
       - "127.0.0.1:3000:3000"
 
   meilisearch:
-    image: getmeili/meilisearch:v1.59.0@sha256:159db8c7967f7443f7f4b73fe0382e31cbdc27727641d9867d246c71685ad0e5
+    image: getmeili/meilisearch:v1.60.0@sha256:baad19324a589607f2d3782923ebbfecc20c1fd57e09a2491234256d35f269c3
     restart: unless-stopped
     environment:
       MEILI_NO_ANALYTICS: "true"
