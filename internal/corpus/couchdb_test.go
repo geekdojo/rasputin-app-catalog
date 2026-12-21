@@ -97,7 +97,9 @@ func TestCouchDBAdminPassword(t *testing.T) {
 	}
 	const stub = `#!/bin/sh
 [ "$COUCHDB_PASSWORD" = "$ENCODED" ] || exit 2
-case "$*" in *"$ENCODED"*) exit 3 ;; esac
+if [ -n "$ENCODED" ]; then
+  case "$*" in *"$ENCODED"*) exit 3 ;; esac
+fi
 printf '%s' "$RESULT"
 exit "$RC"
 `
@@ -129,6 +131,9 @@ exit "$RC"
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.wantOK {
 				t.Fatalf("expected success=%v, got %v", tc.wantOK, err)
+			}
+			if tc.password == "" && !strings.Contains(string(out), "Set the CouchDB admin password in Secrets.") {
+				t.Error("missing password must be refused before running the helper")
 			}
 			if strings.Contains(string(out), verifier) || (len(tc.password) > 1 && strings.Contains(string(out), tc.password)) {
 				t.Error("credential appeared in the wrapper's output")
