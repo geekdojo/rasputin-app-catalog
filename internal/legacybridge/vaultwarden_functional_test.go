@@ -115,7 +115,10 @@ func (s *stack) vwLogin(email string) string {
 		"scope": {"api offline_access"}, "client_id": {"web"},
 		"deviceIdentifier": {vwDeviceID}, "deviceName": {"tc-552"}, "deviceType": {"9"},
 	}
+	// Vaultwarden 1.38 requires a client version on every token request.
+	// Use a supported web client version for newly registered accounts.
 	r := s.vwCall("-X", "POST", "-H", "Content-Type: application/x-www-form-urlencoded",
+		"-H", "Bitwarden-Client-Version: 2026.12.0",
 		"--data-binary", form.Encode(), "http://127.0.0.1:80/identity/connect/token")
 	var tok struct {
 		AccessToken string `json:"access_token"`
