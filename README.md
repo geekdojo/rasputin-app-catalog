@@ -77,16 +77,21 @@ CouchDB uses a provisional 512 MB estimate. Apache documents
 [startup memory considerations](https://docs.couchdb.org/en/stable/install/troubleshooting.html)
 without specifying a minimum.
 
-**18 available tiles, sixteen bench-passed.** Those sixteen have each been
+**18 available tiles, seventeen bench-passed.** Those seventeen have each been
 installed on real hardware and had their URL checked for the app's expected first page.
 `human-system` was added as `available` on Bryce's call. No bench run for it is recorded here, and
 its storage.md §4.4 restore round-trip, owed because two of its volumes are `critical`, has not run
 yet either.
 
-**CouchDB entered v37 as available for dev testing by exception.** The installer refuses previews,
-and hardware requires a signed release. Hardware qualification and a managed restore
-of the critical data volume are required before stable promotion. Keep the instance on the mesh and use disposable
-data until those checks pass.
+**CouchDB** passed managed install, password rotation, HTTPS access and a backup
+and restore of its critical volume on arm64 and amd64 with catalog v37.
+
+Catalog v38 removes the tile's 32-character minimum and letters-and-digits restriction.
+Use a strong, unique admin password. The tile uses CouchDB's own password hashing
+function before writing configuration, so punctuation stays part of the password.
+For an existing v37 instance, refresh the catalog and upgrade the app with its
+current password first. You can then change the password in Secrets. If you need
+to revert to v37, set a v37-compatible password before reverting.
 
 ## Catalog version
 
