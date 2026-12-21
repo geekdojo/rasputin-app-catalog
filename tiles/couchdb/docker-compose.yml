@@ -1,0 +1,100 @@
+services:
+  couchdb:
+    image: couchdb:3.5.4@sha256:5f8a06dd9abc87a90bebd86aee882d402314d68ebc3149b916f82677d63ade8e
+    restart: unless-stopped
+    environment:
+      # A stable Erlang node name keeps the shard map valid after recreation.
+      NODENAME: "127.0.0.1"
+      COUCHDB_USER: admin
+      COUCHDB_PASSWORD: "${secret:admin-password}"
+      COUCHDB_SECRET: "${secret:cookie-secret}"
+      COUCHDB_ERLANG_COOKIE: "${secret:erlang-cookie}"
+    ports:
+      - "127.0.0.1:5984:5984"
+    volumes:
+      - couchdb-data:/opt/couchdb/data
+    # The image writes its credentials on startup and preserves existing
+    # entries. Keep them in memory so a replacement password takes effect.
+    tmpfs:
+      - /opt/couchdb/etc/local.d:size=1m
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        # The image interpolates the supplied password into an INI file.
+        # Refuse unsafe values before passing control to its entrypoint.
+        case "$$COUCHDB_PASSWORD" in
+          *[!a-zA-Z0-9]*)
+            echo "The CouchDB admin password must contain only ASCII letters and digits." >&2
+            exit 1 ;;
+        esac
+        if [ "$${#COUCHDB_PASSWORD}" -lt 32 ]; then
+          echo "Set a CouchDB admin password of at least 32 characters." >&2
+          exit 1
+        fi
+        # Configure the server after validation.
+        # Keep the public server UUID with the databases. CouchDB would
+        # otherwise store this replication identity in temporary config.
+        data_dir=/opt/couchdb/data
+        id_file=$$data_dir/.server-uuid
+        if [ -L "$$id_file" ]; then
+          echo "The CouchDB server identity cannot be a symbolic link." >&2
+          exit 1
+        fi
+        if [ ! -e "$$id_file" ]; then
+          # Never assign a new identity to a partial restore.
+          existing=$$(find "$$data_dir" -mindepth 1 -maxdepth 1 -print -quit)
+          if [ -n "$$existing" ]; then
+            echo "The CouchDB data volume is missing its server identity. Restore a complete backup." >&2
+            exit 1
+          fi
+          tmp=$$(mktemp "$$id_file.XXXXXX")
+          tr -d '-' < /proc/sys/kernel/random/uuid > "$$tmp"
+          # Publish the complete file without replacing an existing one.
+          # The image sets ownership on the data directory at startup.
+          ln "$$tmp" "$$id_file"
+          rm "$$tmp"
+        fi
+        if [ ! -f "$$id_file" ]; then
+          echo "The CouchDB server identity must be a regular file." >&2
+          exit 1
+        fi
+        server_id=$$(cat "$$id_file")
+        if [ "$${#server_id}" -ne 32 ] || [ "$$(wc -c < "$$id_file")" -ne 33 ] || ! grep -Eq '^[a-f0-9]{32}$$' "$$id_file"; then
+          echo "The CouchDB server identity is invalid." >&2
+          exit 1
+        fi
+        cat > /opt/couchdb/etc/local.d/10-rasputin.ini <<INI
+        [couchdb]
+        single_node = true
+        uuid = $$server_id
+        [cluster]
+        n = 1
+        [chttpd]
+        require_valid_user = true
+        INI
+        # Upstream manages the cookie and its mode at a fixed path.
+        # Redirect it to the same temporary filesystem as docker.ini.
+        ln -sfn /opt/couchdb/etc/local.d/erlang.cookie /opt/couchdb/.erlang.cookie
+        chown -h couchdb:couchdb /opt/couchdb/.erlang.cookie
+        exec tini -- /docker-entrypoint.sh /opt/couchdb/bin/couchdb
+    healthcheck:
+      # Read the system database with authentication. Keep the password
+      # in the shell builtin's pipe and out of curl's argument list.
+      test:
+        - CMD-SHELL
+        - |
+          code=$$(printf 'user = "%s:%s"\n' "$$COUCHDB_USER" "$$COUCHDB_PASSWORD" |
+            curl -qfs --config - --output /dev/null --write-out '%{http_code}' http://127.0.0.1:5984/_users) || exit 1
+          [ "$$code" = 200 ]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+volumes:
+  couchdb-data:

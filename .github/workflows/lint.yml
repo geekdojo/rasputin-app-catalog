@@ -192,9 +192,10 @@ jobs:
           fi
 
   arch:
-    # Registry-dependent, so it runs on a schedule and on main rather than
-    # gating a contributor's PR on Docker Hub's availability.
-    if: github.event_name != 'pull_request'
+    # Also exercise pinned images before a bench release. Apply needs-bench
+    # before pushing the candidate commit. Ordinary PRs stay registry-independent
+    # for this check, and the job never receives signing credentials.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'needs-bench')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -208,7 +209,6 @@ jobs:
       # The romm and immich bridges run on their database images' own clients
       # and entrypoints, and Renovate automerges bumps of those images. This
       # brings each bridge up against the pinned images, so a bump that breaks
-      # one turns main red before the catalog is promoted. It pulls from the
-      # registries too, so it belongs here and not in a PR gate.
+      # one turns main red before the catalog is promoted.
       - name: database bridges against the pinned images
         run: go test -tags functional ./internal/legacybridge/

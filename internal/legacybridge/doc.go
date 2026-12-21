@@ -32,7 +32,8 @@
 //
 //     go test -tags functional ./internal/legacybridge/
 //
-//     CI runs them in the lint workflow's arch job (push to main and weekly).
+//     CI runs them in the lint workflow's arch job on main, weekly and on
+//     candidate commits pushed to a PR labeled needs-bench.
 //
 // What they do not prove: the control plane's resolve, store and push of the
 // values, the agent's handling of the bridge's exit, and the karakeep keys.
