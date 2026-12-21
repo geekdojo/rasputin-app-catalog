@@ -1,0 +1,42 @@
+{
+  "id": "couchdb",
+  "name": "Apache CouchDB",
+  "tagline": "A JSON document database with an HTTP API and built-in replication.",
+  "description": "Store and query JSON documents on a single node. Use Fauxton in your browser or connect a client over the private mesh. The database and its user accounts share one persistent volume.",
+  "collection": "everyday",
+  "category": "data",
+  "arch": "both",
+  "ramFloorMB": 512,
+  "exposureDefault": "tailnet",
+  "status": "preview",
+  "ports": [
+    {
+      "name": "web",
+      "container": 5984,
+      "published": 5984,
+      "protocol": "tcp",
+      "web": true
+    }
+  ],
+  "requires": [
+    "tile.web-port",
+    "tile.secrets",
+    "tile.operator-secrets"
+  ],
+  "operatorSecrets": [
+    {
+      "name": "admin-password",
+      "label": "CouchDB admin password (32 or more random letters and digits)"
+    }
+  ],
+  "volumes": [
+    {
+      "name": "couchdb-data",
+      "backup": "critical",
+      "quiesce": "stop"
+    }
+  ],
+  "website": "https://couchdb.apache.org/",
+  "icon": "🛋️",
+  "postInstall": "Before deploying, set the admin password in Secrets and save it in your password manager. Use at least 32 random ASCII letters and digits. Open the app over the mesh and sign in as admin. The root URL serves JSON. Append /_utils/ for Fauxton. Use Secrets to change the admin password. Server configuration resets on restart."
+}

@@ -76,9 +76,8 @@ func TestLint_ATileThatDeclaresNoVolumesAtAllStillFails(t *testing.T) {
 	}
 }
 
-// A preview tile ships no compose, so there is nothing to check coverage
-// against. It must not be failed for a stack it does not have — and equally
-// must not be reported as covered.
+// A preview tile may omit its compose. A metadata-only preview has no
+// storage to check and must not be reported as covered.
 func TestLint_PreviewTileIsNotFailedForVolumeCoverage(t *testing.T) {
 	root := t.TempDir()
 	tile := baseTile("preview")
@@ -140,7 +139,8 @@ func TestShippedCorpusClassifiesEveryVolume(t *testing.T) {
 	// 35 until human-system joined with three: hs-db and hs-secrets
 	// (critical) and hs-data (state). 37 since human-system v1.0.4 dropped
 	// hs-secrets for a platform-held ${secret:} token (geekdojo-brain#606).
-	const wantVolumes = 37
+	// The CouchDB preview adds one critical data volume.
+	const wantVolumes = 38
 
 	root := filepath.Join("..", "..", "tiles")
 	ids, err := corpus.IDs(root)
