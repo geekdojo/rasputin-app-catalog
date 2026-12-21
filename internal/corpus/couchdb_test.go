@@ -1,6 +1,7 @@
 package corpus
 
 import (
+	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,42 +75,63 @@ func TestCouchDBStorageAndAccess(t *testing.T) {
 	}
 }
 
-// Exercise the shipped shell guard with synthetic inputs. Stop before any
-// configuration, filesystem access or launch of the database.
+// Exercise the shipped wrapper without a database. The stand-in for the
+// image's Erlang runtime checks the exact input and returns a fake verifier.
 func TestCouchDBAdminPassword(t *testing.T) {
 	_, s := loadCouchDB(t)
 	if len(s.Entrypoint) != 3 || !slices.Equal(s.Entrypoint[:2], []string{"/bin/sh", "-ec"}) {
-		t.Fatal("expected a shell guard before the image's entrypoint")
+		t.Fatal("expected a shell wrapper before the image's entrypoint")
 	}
 	guard, _, ok := strings.Cut(s.Entrypoint[2], "# Configure the server after validation.")
 	if !ok {
-		t.Fatal("could not isolate the password guard")
+		t.Fatal("could not isolate the password wrapper")
 	}
-	guard = strings.ReplaceAll(guard, "$$", "$") // Compose escapes.
-	valid := strings.Repeat("0Az9", 8)
+	dir := t.TempDir()
+	for _, sub := range []string{"releases", "erts-test/bin"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "releases/start_erl.data"), []byte("test release"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const stub = `#!/bin/sh
+[ "$COUCHDB_PASSWORD" = "$ENCODED" ] || exit 2
+case "$*" in *"$ENCODED"*) exit 3 ;; esac
+printf '%s' "$RESULT"
+exit "$RC"
+`
+	if err := os.WriteFile(filepath.Join(dir, "erts-test/bin/erlexec"), []byte(stub), 0700); err != nil {
+		t.Fatal(err)
+	}
+	guard = strings.NewReplacer("$$", "$", "/opt/couchdb", ".").Replace(guard)
+	guard += `[ "$COUCHDB_PASSWORD" = "$VERIFIER" ]`
+	verifier := "-pbkdf2:sha256-" + strings.Repeat("a", 64) + "," + strings.Repeat("b", 32) + ",600000"
 	for _, tc := range []struct {
-		name, password string
-		wantExit       int
+		name, password, result, rc string
+		wantOK                     bool
 	}{
-		{"minimum", valid, 0},
-		{"longer", valid + "B", 0},
-		{"empty", "", 1},
-		{"too short", valid[:31], 1},
-		{"whitespace", valid + " ", 1},
-		{"non-ASCII", valid + "é", 1},
-		{"INI comment", valid + ";", 1},
-		{"INI section", valid + "\n[admins]", 1},
-		{"quote", valid + "\"", 1},
+		{"previous format", strings.Repeat("0Az9", 8), verifier, "0", true},
+		{"short", "a", verifier, "0", true},
+		{"punctuation", " !é:$${x}\\\"' ;# \n[admins]\n", verifier, "0", true},
+		{"looks hashed", verifier, verifier, "0", true},
+		{"empty", "", verifier, "0", false},
+		{"helper failure", "example", verifier, "1", false},
+		{"blank output", "example", "", "0", false},
+		{"extra line", "example", verifier + "\n[admins]", "0", false},
+		{"invalid verifier", "example", verifier[:118] + "?", "0", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-ec", guard)
-			cmd.Env = []string{"LC_ALL=C", "COUCHDB_PASSWORD=" + tc.password}
+			cmd.Dir = dir
+			cmd.Env = []string{"LC_ALL=C", "COUCHDB_PASSWORD=" + tc.password, "VERIFIER=" + verifier,
+				"ENCODED=" + base64.StdEncoding.EncodeToString([]byte(tc.password)), "RESULT=" + tc.result, "RC=" + tc.rc}
 			out, err := cmd.CombinedOutput()
-			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.wantExit {
-				t.Fatalf("expected exit %d, got %v", tc.wantExit, err)
+			if (err == nil) != tc.wantOK {
+				t.Fatalf("expected success=%v, got %v", tc.wantOK, err)
 			}
-			if tc.password != "" && strings.Contains(string(out), tc.password) {
-				t.Error("password appeared in the guard's output")
+			if strings.Contains(string(out), verifier) || (len(tc.password) > 1 && strings.Contains(string(out), tc.password)) {
+				t.Error("credential appeared in the wrapper's output")
 			}
 		})
 	}
@@ -210,10 +232,11 @@ func TestCouchDBReadiness(t *testing.T) {
 	// No network. Verify that only a successful authenticated database read
 	// passes, and that the synthetic credential reaches curl only on stdin.
 	const stub = `curl() {
-  case "$*" in *"$COUCHDB_PASSWORD"*) exit 2 ;; esac
+  case "$*" in *"$COUCHDB_PASSWORD"*|*"$TOKEN"*) exit 2 ;; esac
   case "$*" in *"--config - "*"http://127.0.0.1:5984/_users") ;; *) exit 3 ;; esac
   IFS= read -r line || exit 4
-  [ "$line" = "user = \"admin:$COUCHDB_PASSWORD\"" ] || exit 5
+  [ "$line" = "header = \"Authorization: Basic $TOKEN\"" ] || exit 5
+  if IFS= read -r extra; then exit 6; fi
   printf '%s' "$CODE"
   return "$RC"
 }
@@ -225,7 +248,9 @@ func TestCouchDBReadiness(t *testing.T) {
 		{"200", "0", true}, {"401", "0", false}, {"302", "0", false}, {"404", "22", false}, {"200", "28", false},
 	} {
 		cmd := exec.CommandContext(t.Context(), "/bin/sh", "-ec", stub+strings.ReplaceAll(probe[1], "$$", "$"))
-		cmd.Env = []string{"COUCHDB_USER=admin", "COUCHDB_PASSWORD=" + strings.Repeat("Abc0", 8), "CODE=" + tc.code, "RC=" + tc.rc}
+		password := strings.Repeat("Abc0", 24) + "!\"\\:$é\nurl = example"
+		token := base64.StdEncoding.EncodeToString([]byte("admin:" + password))
+		cmd.Env = []string{"COUCHDB_USER=admin", "COUCHDB_PASSWORD=" + password, "TOKEN=" + token, "CODE=" + tc.code, "RC=" + tc.rc}
 		if err := cmd.Run(); (err == nil) != tc.ready {
 			t.Errorf("HTTP %s curl exit %s: expected ready=%v, got %v", tc.code, tc.rc, tc.ready, err)
 		}

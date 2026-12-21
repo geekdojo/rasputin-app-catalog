@@ -27,8 +27,12 @@
 //     answers. A karakeep test checks its database lands in its volume and
 //     survives a container recreate (#885). The vaultwarden tests bring up a
 //     fresh install, with and without the owner's admin token, and an upgrade
-//     from the catalog v32 compose with an account and an item in it. They need a running Docker daemon and the registries, and fail
-//     rather than skip without them. Run them from the repository root with
+//     from the catalog v32 compose with an account and an item in it.
+//     The CouchDB test installs with a short punctuated password, rotates
+//     to one containing special characters and verifies the shipped probe,
+//     rejection of anonymous and old credentials, and database persistence.
+//     The tests require a running Docker daemon and the registries. Run
+//     them from the repository root with
 //
 //     go test -tags functional ./internal/legacybridge/
 //

@@ -21,17 +21,37 @@ services:
       - /bin/sh
       - -ec
       - |
-        # The image interpolates the supplied password into an INI file.
-        # Refuse unsafe values before passing control to its entrypoint.
-        case "$$COUCHDB_PASSWORD" in
-          *[!a-zA-Z0-9]*)
-            echo "The CouchDB admin password must contain only ASCII letters and digits." >&2
-            exit 1 ;;
-        esac
-        if [ "$${#COUCHDB_PASSWORD}" -lt 32 ]; then
-          echo "Set a CouchDB admin password of at least 32 characters." >&2
+        if [ -z "$$COUCHDB_PASSWORD" ]; then
+          echo "Set the CouchDB admin password in Secrets." >&2
           exit 1
         fi
+        # The image writes COUCHDB_PASSWORD directly into an INI file.
+        # Give it CouchDB's salted verifier so the password stays literal,
+        # even if it looks like a comment, a section or a stored hash.
+        # Boot only the bundled Erlang runtime. Pass bytes via the
+        # environment, independent of the VM's native character encoding.
+        admin_hash=$$(
+          export ROOTDIR=/opt/couchdb EMU=beam PROGNAME=erl ERL_CRASH_DUMP=/dev/null
+          start=$$(cat "$$ROOTDIR/releases/start_erl.data") || exit 1
+          export BINDIR="$$ROOTDIR/erts-$${start% *}/bin"
+          COUCHDB_PASSWORD=$$(printf '%s' "$$COUCHDB_PASSWORD" | base64 -w0) || exit 1
+          "$$BINDIR/erlexec" +S 1:1 -boot "$$ROOTDIR/releases/start_clean" \
+            -pa "$$ROOTDIR"/lib/*/ebin -noshell -noinput -kernel logger_level none -eval '
+              try
+                Password = base64:decode(os:getenv("COUCHDB_PASSWORD")),
+                true = byte_size(Password) > 0,
+                {module, crypto} = code:ensure_loaded(crypto),
+                Hash = couch_passwords:hash_admin_password(Password),
+                io:put_chars(Hash),
+                halt(0)
+              catch _:_ -> halt(1) end.' 2>/dev/null
+        ) || { echo "Could not prepare the CouchDB admin password." >&2; exit 1; }
+        # Accept exactly one verifier in the pinned image's default format.
+        if [ "$${#admin_hash}" -ne 119 ] || ! printf '%s\n' "$$admin_hash" | grep -Eq '^-pbkdf2:sha256-[0-9a-f]{64},[0-9a-f]{32},600000$$'; then
+          echo "Unexpected CouchDB password format." >&2
+          exit 1
+        fi
+        export COUCHDB_PASSWORD="$$admin_hash"
         # Configure the server after validation.
         # Keep the public server UUID with the databases. CouchDB would
         # otherwise store this replication identity in temporary config.
@@ -79,12 +99,13 @@ services:
         chown -h couchdb:couchdb /opt/couchdb/.erlang.cookie
         exec tini -- /docker-entrypoint.sh /opt/couchdb/bin/couchdb
     healthcheck:
-      # Read the system database with authentication. Keep the password
-      # in the shell builtin's pipe and out of curl's argument list.
+      # Only the Basic token enters curl's config, on stdin. Quotes,
+      # backslashes and line breaks in a password cannot add curl options.
       test:
         - CMD-SHELL
         - |
-          code=$$(printf 'user = "%s:%s"\n' "$$COUCHDB_USER" "$$COUCHDB_PASSWORD" |
+          auth=$$(printf '%s:%s' "$$COUCHDB_USER" "$$COUCHDB_PASSWORD" | base64 -w0) || exit 1
+          code=$$(printf 'header = "Authorization: Basic %s"\n' "$$auth" |
             curl -qfs --config - --output /dev/null --write-out '%{http_code}' http://127.0.0.1:5984/_users) || exit 1
           [ "$$code" = 200 ]
       interval: 30s

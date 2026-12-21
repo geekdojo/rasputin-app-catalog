@@ -26,7 +26,7 @@
   "operatorSecrets": [
     {
       "name": "admin-password",
-      "label": "CouchDB admin password (32 or more random letters and digits)"
+      "label": "CouchDB admin password"
     }
   ],
   "volumes": [
@@ -38,5 +38,5 @@
   ],
   "website": "https://couchdb.apache.org/",
   "icon": "🛋️",
-  "postInstall": "Generate at least 32 random ASCII letters and digits in your password manager. Set this admin password in Secrets before deploying. Keep LAN access off. Open the mesh HTTPS URL and sign in as admin. The root serves JSON. Append /_utils/ for Fauxton. Change the password in Secrets and verify it after redeployment. Server configuration resets on restart. Back up the data volume before storing important documents."
+  "postInstall": "Set a strong, unique admin password in Secrets before deploying. Punctuation is supported. Open the mesh HTTPS address, or enable LAN access and use the LAN HTTPS address from a device outside the mesh. Append /_utils/ for Fauxton and sign in as admin. The root serves JSON. Change the password in Secrets and verify it after redeployment. Server configuration resets on restart. Back up the data volume before storing important documents."
 }
