@@ -139,7 +139,7 @@ func TestShippedCorpusClassifiesEveryVolume(t *testing.T) {
 	// 35 until human-system joined with three: hs-db and hs-secrets
 	// (critical) and hs-data (state). 37 since human-system v1.0.4 dropped
 	// hs-secrets for a platform-held ${secret:} token (geekdojo-brain#606).
-	// The CouchDB preview adds one critical data volume.
+	// CouchDB adds one critical data volume.
 	const wantVolumes = 38
 
 	root := filepath.Join("..", "..", "tiles")

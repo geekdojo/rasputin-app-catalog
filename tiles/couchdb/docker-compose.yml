@@ -35,19 +35,32 @@ services:
         # Configure the server after validation.
         # Keep the public server UUID with the databases. CouchDB would
         # otherwise store this replication identity in temporary config.
-        id_file=/opt/couchdb/data/.server-uuid
+        data_dir=/opt/couchdb/data
+        id_file=$$data_dir/.server-uuid
+        if [ -L "$$id_file" ]; then
+          echo "The CouchDB server identity cannot be a symbolic link." >&2
+          exit 1
+        fi
         if [ ! -e "$$id_file" ]; then
+          # Never assign a new identity to a partial restore.
+          existing=$$(find "$$data_dir" -mindepth 1 -maxdepth 1 -print -quit)
+          if [ -n "$$existing" ]; then
+            echo "The CouchDB data volume is missing its server identity. Restore a complete backup." >&2
+            exit 1
+          fi
           tmp=$$(mktemp "$$id_file.XXXXXX")
           tr -d '-' < /proc/sys/kernel/random/uuid > "$$tmp"
-          chown couchdb:couchdb "$$tmp"
-          mv -T "$$tmp" "$$id_file"
+          # Publish the complete file without replacing an existing one.
+          # The image sets ownership on the data directory at startup.
+          ln "$$tmp" "$$id_file"
+          rm "$$tmp"
         fi
-        if [ -L "$$id_file" ] || [ ! -f "$$id_file" ]; then
+        if [ ! -f "$$id_file" ]; then
           echo "The CouchDB server identity must be a regular file." >&2
           exit 1
         fi
         server_id=$$(cat "$$id_file")
-        if [ "$${#server_id}" -ne 32 ] || ! printf '%s' "$$server_id" | grep -Eq '^[a-f0-9]{32}$$'; then
+        if [ "$${#server_id}" -ne 32 ] || [ "$$(wc -c < "$$id_file")" -ne 33 ] || ! grep -Eq '^[a-f0-9]{32}$$' "$$id_file"; then
           echo "The CouchDB server identity is invalid." >&2
           exit 1
         fi

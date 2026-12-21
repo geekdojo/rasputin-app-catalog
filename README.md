@@ -73,16 +73,20 @@ exercised on real Pi 5 and N100 nodes by a person. Desk research does not qualif
 
 **`ramFloorMB` for available tiles reflects upstream's documented minimum.** The bench
 proves a tile boots and serves its first page. It does not measure the tile's memory.
-The CouchDB preview uses a provisional 512 MB estimate. Apache documents
+CouchDB uses a provisional 512 MB estimate. Apache documents
 [startup memory considerations](https://docs.couchdb.org/en/stable/install/troubleshooting.html)
 without specifying a minimum.
 
-**18 tiles — 17 available, 1 preview, sixteen bench-passed.** Those sixteen have each been
+**18 available tiles, sixteen bench-passed.** Those sixteen have each been
 installed on real hardware and had their URL checked for the app's expected first page.
 `human-system` was added as `available` on Bryce's call. No bench run for it is recorded here, and
 its storage.md §4.4 restore round-trip, owed because two of its volumes are `critical`, has not run
-yet either. `couchdb` includes the full Compose stack for validation and stays in preview
-pending hardware checks and a restore round-trip for its critical data volume.
+yet either.
+
+**CouchDB entered v37 as available for dev testing by exception.** The installer refuses previews,
+and hardware requires a signed release. Hardware qualification and a managed restore
+of the critical data volume are required before stable promotion. Keep the instance on the mesh and use disposable
+data until those checks pass.
 
 ## Catalog version
 
