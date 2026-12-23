@@ -20,7 +20,8 @@
   "requires": [
     "tile.web-port",
     "tile.secrets",
-    "tile.operator-secrets"
+    "tile.operator-secrets",
+    "tile.sso"
   ],
   "operatorSecrets": [
     {
@@ -38,5 +39,27 @@
   ],
   "website": "https://github.com/dani-garcia/vaultwarden",
   "icon": "\ud83d\udd12",
-  "postInstall": "Set the admin page token before you deploy: a long random value, at least 32 characters, from a password generator, kept somewhere other than this vault. Then open /admin, sign in with the token, invite your own email under Users, and create your account with that email on the sign-up page. Sign-ups are closed to anyone you have not invited. If you deployed without the token, set it in this app's secrets and save; the app redeploys with it."
+  "postInstall": "Sign in with your Rasputin account, then choose a master password. The master password encrypts your vault and unlocks it on every device, so keep it safe: nobody can recover it for you. Your Rasputin account needs an email an administrator has confirmed. The admin page token is optional. Set it only if you want Vaultwarden's admin page at /admin: a long random value, at least 32 characters, from a password generator, kept somewhere other than this vault. If sign-in with Rasputin is off for this app, set the token, open /admin, sign in with it, and invite your own email under Users, then create your account with that email on the sign-up page.",
+  "sso": {
+    "claimShape": "role",
+    "delivery": "env",
+    "client": "confidential",
+    "pkce": true,
+    "urls": "single",
+    "redirectPaths": [
+      "/identity/connect/oidc-signin"
+    ],
+    "scopes": [
+      "openid",
+      "email",
+      "profile",
+      "offline_access"
+    ],
+    "accountKey": "sub",
+    "refreshChecksIdP": true,
+    "minAccessTokenSeconds": 600,
+    "localCredentials": [
+      "API keys"
+    ]
+  }
 }

@@ -20,7 +20,8 @@
   ],
   "requires": [
     "privilege-tiers-v1",
-    "tile.web-port"
+    "tile.web-port",
+    "tile.sso"
   ],
   "privilege": {
     "tier": "elevated",
@@ -38,5 +39,28 @@
   ],
   "website": "https://www.home-assistant.io",
   "icon": "\ud83c\udfe0",
-  "postInstall": "Open it and follow the onboarding wizard to create your account and add your first devices."
+  "postInstall": "Open it and follow the onboarding wizard to create your account and add your first devices. That account keeps its own password. To let people sign in with their Rasputin account, install \"OpenID Connect/SSO Authentication\" from Home Assistant's Marketplace, then restart Home Assistant. Rasputin has already set it up: the sign-in address and client id shown in this app's drawer are already in place, so nothing needs pasting. Signing in with Rasputin creates a new Home Assistant user for that person. Your onboarding account stays a separate user and still signs in with its password. On a phone, the Home Assistant app signs in with the code shown on the sign-in page.",
+  "sso": {
+    "claimShape": "role",
+    "delivery": "manual",
+    "client": "public",
+    "pkce": true,
+    "urls": "request",
+    "redirectPaths": [
+      "/auth/oidc/callback"
+    ],
+    "scopes": [
+      "openid",
+      "profile"
+    ],
+    "role": {
+      "claim": "roles",
+      "shape": "list"
+    },
+    "accountKey": "sub",
+    "localCredentials": [
+      "Home Assistant passwords",
+      "long-lived access tokens"
+    ]
+  }
 }

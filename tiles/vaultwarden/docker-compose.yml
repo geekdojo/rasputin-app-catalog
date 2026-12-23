@@ -12,6 +12,30 @@ services:
       # disabled and nobody can register, so the vault fails closed.
       SIGNUPS_ALLOWED: "false"
       ADMIN_TOKEN: "${secret:admin-token}"
+      # Sign-in with the person's Rasputin account. The platform fills each
+      # RASPUTIN_PLATFORM_ value. With sign-in on, SSO_ONLY refuses password
+      # login, so the access gate is the only way in; the master password
+      # still unlocks the vault. The callback is built from DOMAIN.
+      DOMAIN: ${RASPUTIN_PLATFORM_APP_URL}
+      SSO_ENABLED: ${RASPUTIN_PLATFORM_SSO_ENABLED}
+      SSO_ONLY: ${RASPUTIN_PLATFORM_SSO_ENABLED}
+      SSO_AUTHORITY: ${RASPUTIN_PLATFORM_ISSUER}
+      SSO_CLIENT_ID: ${RASPUTIN_PLATFORM_CLIENT_ID}
+      SSO_CLIENT_SECRET: "${secret:oidc-client-secret}"
+      SSO_SCOPES: "email profile offline_access"
+      # An account created before sign-in was turned on is linked to the
+      # Rasputin account with the same email, which only an administrator
+      # can confirm (D-1, geekdojo/geekdojo-brain#1030).
+      SSO_SIGNUPS_MATCH_EMAIL: "true"
+      SSO_ALLOW_UNKNOWN_EMAIL_VERIFICATION: "true"
+      # The controlplane CA in a file of its own, and the public roots kept
+      # for everything else Vaultwarden fetches, such as site icons.
+      SSL_CERT_FILE: /etc/rasputin/ca.pem
+      SSL_CERT_DIR: /etc/ssl/certs
+    configs:
+      - source: rasputin_ca
+        target: /etc/rasputin/ca.pem
+        mode: 0444
     volumes:
       - vaultwarden-data:/data
     ports:
@@ -19,3 +43,7 @@ services:
 
 volumes:
   vaultwarden-data:
+
+configs:
+  rasputin_ca:
+    environment: RASPUTIN_PLATFORM_CA_PEM

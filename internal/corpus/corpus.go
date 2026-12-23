@@ -202,6 +202,18 @@ func BuildBundle(root string, version int, publishedAt, source string) (Bundle, 
 			if err := tileschema.ValidateWebPortBind(l.Tile, facts); err != nil {
 				return Bundle{}, fmt.Errorf("tile %q: %w", id, err)
 			}
+
+			// The controlplane CA, mounted read-only into a sign-in tile
+			// (app-sso.md §3.2). Publisher only, like the web-port rule: the
+			// reader parses no compose, so a dispatch that skipped tilelint
+			// must not sign a tile whose sign-in can never verify its origin.
+			configs, err := compose.Configs([]byte(l.Compose))
+			if err != nil {
+				return Bundle{}, fmt.Errorf("tile %q: %w", id, err)
+			}
+			if err := tileschema.ValidateSSOCAConfig(l.Tile, configs); err != nil {
+				return Bundle{}, fmt.Errorf("tile %q: %w", id, err)
+			}
 		}
 		tiles = append(tiles, bt)
 		published = append(published, PublishedTile{Tile: l.TileJSON, BundleTile: bt})

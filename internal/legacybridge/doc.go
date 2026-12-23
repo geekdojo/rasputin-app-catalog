@@ -27,7 +27,14 @@
 //     answers. A karakeep test checks its database lands in its volume and
 //     survives a container recreate (#885). The vaultwarden tests bring up a
 //     fresh install, with and without the owner's admin token, and an upgrade
-//     from the catalog v32 compose with an account and an item in it.
+//     from the catalog v32 compose with an account and an item in it, and an
+//     upgrade from the frozen catalog v38 compose (testdata), after which the
+//     old refresh token is refused and the account logs in afresh.
+//     Every compose call carries the platform values with sign-in off and a
+//     test CA, and the sign-in tiles' CA mount is checked in the container.
+//     The Home Assistant tests run the shipped config seed on an empty volume,
+//     on v38 volumes with owner edits and on a volume whose sign-in block was
+//     removed, then Home Assistant's own check_config.
 //     The CouchDB test installs with a short punctuated password, rotates
 //     to one containing special characters and verifies the shipped probe,
 //     rejection of anonymous and old credentials, and database persistence.

@@ -140,6 +140,15 @@ func checkTile(root, id string, probe bool) (problems, notices []string, unverif
 	if err := tileschema.ValidateWebPortBind(tile, facts); err != nil {
 		problems = append(problems, err.Error())
 	}
+	// The controlplane CA mount of a sign-in tile: the same rule BuildBundle
+	// refuses a publish on, printed verbatim.
+	configs, err := compose.Configs([]byte(l.Compose))
+	if err != nil {
+		return append(problems, err.Error()), nil, false
+	}
+	if err := tileschema.ValidateSSOCAConfig(tile, configs); err != nil {
+		problems = append(problems, err.Error())
+	}
 	if err := tileschema.ValidateTileSafety(tile, facts); err != nil {
 		problems = append(problems, err.Error())
 		// The actionable half. Grant strings are a derived vocabulary, so

@@ -21,6 +21,13 @@ services:
       # Internal to this stack's network — postgres publishes no port.
       DB_PASSWORD: "${secret:db-password}"
       REDIS_HOSTNAME: redis
+      # Trust the controlplane CA for sign-in with a Rasputin account, beside
+      # Node's own roots.
+      NODE_EXTRA_CA_CERTS: /etc/rasputin/ca.pem
+    configs:
+      - source: rasputin_ca
+        target: /etc/rasputin/ca.pem
+        mode: 0444
     volumes:
       - immich-upload:/data
     ports:
@@ -129,3 +136,7 @@ volumes:
   immich-upload:
   immich-model-cache:
   immich-db:
+
+configs:
+  rasputin_ca:
+    environment: RASPUTIN_PLATFORM_CA_PEM
