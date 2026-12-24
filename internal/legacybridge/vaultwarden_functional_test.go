@@ -106,9 +106,22 @@ func (s *stack) vwRegister(email string) {
 	}
 }
 
+// vwTokens is a token grant's answer.
+type vwTokens struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+}
+
 // vwLogin logs email in with the password grant the clients use and returns
 // the access token.
 func (s *stack) vwLogin(email string) string {
+	s.t.Helper()
+	return s.vwPasswordGrant(email).AccessToken
+}
+
+// vwPasswordGrant logs email in with the password grant, failing the test
+// unless it returns an access and a refresh token.
+func (s *stack) vwPasswordGrant(email string) vwTokens {
 	s.t.Helper()
 	form := url.Values{
 		"grant_type": {"password"}, "username": {email}, "password": {vwHash},
@@ -120,13 +133,39 @@ func (s *stack) vwLogin(email string) string {
 	r := s.vwCall("-X", "POST", "-H", "Content-Type: application/x-www-form-urlencoded",
 		"-H", "Bitwarden-Client-Version: 2026.12.0",
 		"--data-binary", form.Encode(), "http://127.0.0.1:80/identity/connect/token")
-	var tok struct {
-		AccessToken string `json:"access_token"`
-	}
-	if r.code != 200 || json.Unmarshal([]byte(r.body), &tok) != nil || tok.AccessToken == "" {
+	var tok vwTokens
+	if r.code != 200 || json.Unmarshal([]byte(r.body), &tok) != nil || tok.AccessToken == "" || tok.RefreshToken == "" {
 		s.t.Fatalf("log in as %s: got %d %s", email, r.code, r.body)
 	}
-	return tok.AccessToken
+	return tok
+}
+
+// vwRefresh asks for new tokens with a refresh token, as a signed-in client
+// does when its access token expires.
+func (s *stack) vwRefresh(refresh string) vwResp {
+	s.t.Helper()
+	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {"web"}, "refresh_token": {refresh}}
+	return s.vwCall("-X", "POST", "-H", "Content-Type: application/x-www-form-urlencoded",
+		"-H", "Bitwarden-Client-Version: 2026.12.0",
+		"--data-binary", form.Encode(), "http://127.0.0.1:80/identity/connect/token")
+}
+
+// vwStoreItem stores one secure note in the account and returns nothing; the
+// cipher fields are the synthetic client-side values above.
+func (s *stack) vwStoreItem(bearer string) {
+	s.t.Helper()
+	if r := s.vwJSON("/api/ciphers", `{"type":2,"name":"`+vwCipherName+`","encryptedFor":"`+s.vwUserID(bearer)+
+		`","notes":null,"favorite":false,"secureNote":{"type":0}}`, bearer); r.code != 200 {
+		s.t.Fatalf("store an item: got %d %s", r.code, r.body)
+	}
+}
+
+// vwHoldsTheItem asserts the account holds exactly the one item stored.
+func (s *stack) vwHoldsTheItem(bearer string) {
+	s.t.Helper()
+	if names := s.vwCipherNames(bearer); len(names) != 1 || names[0] != vwCipherName {
+		s.t.Errorf("the account holds %q, want the one item stored before the upgrade", names)
+	}
 }
 
 // vwUserID is the account's id, which a client names as the key owner of
@@ -192,13 +231,20 @@ func (s *stack) vwInvite(email string) {
 	}
 }
 
-// vaultwardenV32 is the compose catalog v32 shipped, rebuilt from the head:
-// the same image and volume, with sign-ups open and no admin token. Those two
-// environment entries are the whole of the v32 to v33 change.
-func vaultwardenV32(t *testing.T, head string) string {
+// vaultwardenV38 is the frozen catalog v38 compose as the control plane
+// deploys it.
+func vaultwardenV38(t *testing.T) string {
+	t.Helper()
+	return withoutPorts(t, renderAsDeployed(readV38(t, "vaultwarden")))
+}
+
+// vaultwardenV32 is the compose catalog v32 shipped, rebuilt from the frozen
+// v38 one: the same image and volume, with sign-ups open and no admin token.
+// Those two environment entries are the whole of the v32 to v38 change.
+func vaultwardenV32(t *testing.T) string {
 	t.Helper()
 	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(head), &doc); err != nil {
+	if err := yaml.Unmarshal([]byte(vaultwardenV38(t)), &doc); err != nil {
 		t.Fatalf("parse compose: %v", err)
 	}
 	env := doc["services"].(map[string]any)["vaultwarden"].(map[string]any)["environment"].(map[string]any)
@@ -207,7 +253,8 @@ func vaultwardenV32(t *testing.T, head string) string {
 	return marshal(t, doc)
 }
 
-// TC-552-13: a fresh install with the shipped compose. With the optional
+// TC-552-13 and TC-1030-14: a fresh install with the shipped compose, sign-in
+// off, with the controlplane CA mounted read-only. With the optional
 // admin token unset (the empty value the control plane sends), the admin page
 // is disabled and nobody can register: the vault fails closed. Once the owner
 // sets the token and the app is redeployed, /admin admits only that token, the
@@ -224,6 +271,7 @@ func TestVaultwardenFreshInstall_TC_552_13(t *testing.T) {
 	s.values["admin-token"] = ""
 	s.upHead()
 	s.vwAlive()
+	s.assertCA("vaultwarden") // TC-1030-14
 	if r := s.vwCall("http://127.0.0.1:80/admin"); !strings.Contains(r.body, "admin panel is disabled") {
 		t.Errorf("/admin with no token: got %d %s, want the \"admin panel is disabled\" page", r.code, r.body)
 	}
@@ -249,13 +297,48 @@ func TestVaultwardenUpgradeFromV32_TC_552_14(t *testing.T) {
 	s := newStack(t, vaultwarden)
 	const owner = "existing@example.test"
 
-	s.mustUp(vaultwardenV32(t, s.head))
+	s.mustUp(vaultwardenV32(t))
 	s.vwAlive()
 	s.vwRegister(owner)
-	bearer := s.vwLogin(owner)
-	if r := s.vwJSON("/api/ciphers", `{"type":2,"name":"`+vwCipherName+`","encryptedFor":"`+s.vwUserID(bearer)+
-		`","notes":null,"favorite":false,"secureNote":{"type":0}}`, bearer); r.code != 200 {
-		t.Fatalf("store an item: got %d %s", r.code, r.body)
+	s.vwStoreItem(s.vwLogin(owner))
+	before := s.containerID("vaultwarden")
+
+	s.upHead()
+	if s.containerID("vaultwarden") == before {
+		t.Fatal("the upgrade did not recreate the vaultwarden container")
+	}
+	s.vwAlive()
+	s.vwHoldsTheItem(s.vwLogin(owner))
+	s.vwRegistrationRefused("stranger@example.test")
+	s.vwAdminAccepts()
+}
+
+// TC-1030-16 (F-1030-04): an install on the frozen catalog v38 compose, with
+// an account, an item and a refresh token, brought up on the shipped compose
+// with sign-in off. Setting DOMAIN changes the issuer of Vaultwarden's own
+// tokens, so the old refresh token is refused once; the account logs in
+// afresh with its master password and its item is still there.
+func TestVaultwardenUpgradeFromV38_TC_1030_16(t *testing.T) {
+	t.Parallel()
+	s := newStack(t, vaultwarden)
+	const owner = "existing@example.test"
+
+	s.mustUp(vaultwardenV38(t))
+	s.vwAlive()
+	s.vwAdminAccepts()
+	s.vwInvite(owner)
+	s.vwRegister(owner)
+	tok := s.vwPasswordGrant(owner)
+	s.vwStoreItem(tok.AccessToken)
+	// The refresh token works before the upgrade. A refresh may rotate it, so
+	// the latest one is what a client holds, and what the upgrade must refuse.
+	r := s.vwRefresh(tok.RefreshToken)
+	var next vwTokens
+	if r.code != 200 || json.Unmarshal([]byte(r.body), &next) != nil {
+		t.Fatalf("the refresh token before the upgrade: got %d %s, want 200", r.code, r.body)
+	}
+	if next.RefreshToken != "" {
+		tok.RefreshToken = next.RefreshToken
 	}
 	before := s.containerID("vaultwarden")
 
@@ -264,10 +347,14 @@ func TestVaultwardenUpgradeFromV32_TC_552_14(t *testing.T) {
 		t.Fatal("the upgrade did not recreate the vaultwarden container")
 	}
 	s.vwAlive()
-	names := s.vwCipherNames(s.vwLogin(owner))
-	if len(names) != 1 || names[0] != vwCipherName {
-		t.Errorf("after the upgrade the account holds %q, want the one item stored before it", names)
+	if r := s.vwRefresh(tok.RefreshToken); r.code == 200 {
+		t.Errorf("the pre-upgrade refresh token still works after the upgrade: %s", r.body)
+	} else {
+		t.Logf("the pre-upgrade refresh token is refused: %d %s", r.code, r.body)
 	}
+	s.vwHoldsTheItem(s.vwLogin(owner))
+	t.Log("the account logs in afresh with its master password and holds its item")
 	s.vwRegistrationRefused("stranger@example.test")
 	s.vwAdminAccepts()
+	t.Log("an uninvited registration is refused and /admin accepts the owner's token")
 }

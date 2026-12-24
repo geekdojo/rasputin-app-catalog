@@ -1,6 +1,8 @@
 package legacybridge
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,6 +39,7 @@ type service struct {
 	DependsOn   yaml.Node         `yaml:"depends_on"`
 	Environment map[string]string `yaml:"environment"`
 	Command     []string          `yaml:"command"`
+	Entrypoint  []string          `yaml:"entrypoint"`
 	Volumes     []string          `yaml:"volumes"`
 }
 
@@ -156,3 +159,65 @@ func marshal(t *testing.T, doc map[string]any) string {
 	}
 	return string(b)
 }
+
+// v38SHA256 pins each frozen catalog v38 compose under testdata to the bytes
+// tiles/<tile>/docker-compose.yml had at 3b212fbf. They are files rather than
+// `git show`, because CI checks out at depth 1.
+var v38SHA256 = map[string]string{
+	"vaultwarden":    "0edaee4501c71f84ebaf0a9bf22481a9cca87a71af7c604f4a2039fba7598f2d",
+	"immich":         "cb8dda9996c162ffa273f7da352fe174252a261d54e7addf7fee76db5722e1f1",
+	"home-assistant": "d6fdc78abfccb7cee0279c4f3a19d8ba0855774231f908b43ab14940f0182fad",
+}
+
+// readV38 returns the compose catalog v38 shipped for tile, failing unless
+// its bytes are the frozen ones.
+func readV38(t *testing.T, tile string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", tile+"-v38.yml"))
+	if err != nil {
+		t.Fatalf("read the v38 %s compose: %v", tile, err)
+	}
+	sum := sha256.Sum256(b)
+	if got := hex.EncodeToString(sum[:]); got != v38SHA256[tile] {
+		t.Fatalf("testdata/%s-v38.yml has SHA-256 %s, want %s: it is no longer the catalog v38 compose", tile, got, v38SHA256[tile])
+	}
+	return string(b)
+}
+
+// haSeed is the home-assistant config seed's shell script in a compose.
+func haSeed(t *testing.T, text string) string {
+	t.Helper()
+	ep := parseCompose(t, text).Services["home-assistant-config-seed"].Entrypoint
+	if len(ep) != 3 || ep[0] != "/bin/sh" || ep[1] != "-c" {
+		t.Fatalf("the seed entrypoint is %q, want /bin/sh -c <script>", ep)
+	}
+	return ep[2]
+}
+
+// heredoc returns the text a quoted heredoc opened by opener writes: its lines
+// up to the closing YAML, each with its newline.
+func heredoc(t *testing.T, script, opener string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(script, opener+" <<'YAML'\n")
+	if !ok {
+		t.Fatalf("the seed has no %q heredoc", opener)
+	}
+	body, _, ok := strings.Cut(rest, "\nYAML\n")
+	if !ok {
+		t.Fatalf("the %q heredoc is not closed", opener)
+	}
+	return body + "\n"
+}
+
+// seedDefaultConfig is the configuration.yaml a seed writes on an empty volume.
+func seedDefaultConfig(t *testing.T, script string) string {
+	return heredoc(t, script, "cat > /config/configuration.yaml")
+}
+
+// seedSignInBlock is the text the seed appends to configuration.yaml.
+func seedSignInBlock(t *testing.T, script string) string {
+	return heredoc(t, script, "cat >> /config/configuration.yaml")
+}
+
+// seedMarker is the file that records the sign-in block was appended once.
+const seedMarker = "/config/.storage/rasputin_sign_in_seeded"

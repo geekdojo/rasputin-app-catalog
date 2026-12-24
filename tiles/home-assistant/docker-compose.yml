@@ -47,6 +47,22 @@ services:
   # has Settings > System > Network in the UI, which promotes its own pending
   # config properly.
   #
+  # SIGN-IN WITH A RASPUTIN ACCOUNT
+  #
+  # A third step appends an auth_oidc block to configuration.yaml, once per
+  # install, for the "OpenID Connect/SSO Authentication" add-on the owner
+  # installs from Home Assistant's Marketplace. The block reads the client id
+  # and discovery address from this app's environment with Home Assistant's
+  # own !env_var tag, so the owner edits nothing. Each !env_var has the default
+  # "unset", so Home Assistant still loads the file when the variables are
+  # absent, as they are after a revert to an older catalog version. Without
+  # the add-on Home Assistant only warns that auth_oidc is not found.
+  #
+  # The step only appends, never rewrites the owner's text, and is skipped
+  # when the marker .storage/rasputin_sign_in_seeded exists or the file
+  # already has an auth_oidc: line. The marker is written only after the
+  # append succeeds, so an owner who removes the block keeps it removed.
+  #
   # It runs the same pinned Home Assistant image rather than a shell image on purpose:
   # nothing new to pull, nothing new to arch-probe, nothing new to vouch for.
   home-assistant-config-seed:
@@ -125,6 +141,28 @@ services:
           chmod 600 /config/.storage/http
           echo "seeded /config/.storage/http"
         fi
+
+        if [ -f /config/.storage/rasputin_sign_in_seeded ]; then
+          echo "Rasputin sign-in already seeded - leaving configuration.yaml alone"
+        elif grep -q '^auth_oidc:' /config/configuration.yaml; then
+          echo "configuration.yaml already configures auth_oidc - leaving it alone"
+        else
+          cat >> /config/configuration.yaml <<'YAML'
+
+        # Added by Rasputin: sign-in with a Rasputin account, through the
+        # "OpenID Connect/SSO Authentication" add-on from the Marketplace.
+        # Rasputin fills in the client id and sign-in address.
+        auth_oidc:
+          client_id: !env_var RASPUTIN_PLATFORM_CLIENT_ID unset
+          discovery_url: !env_var RASPUTIN_PLATFORM_DISCOVERY_URL unset
+          features: {include_groups_scope: false, force_https: true}
+          claims: {groups: roles}
+          roles: {user: user, admin: admin}
+          network: {tls_ca_path: /etc/rasputin/ca.pem}
+        YAML
+          : > /config/.storage/rasputin_sign_in_seeded
+          echo "seeded Rasputin sign-in in /config/configuration.yaml"
+        fi
     volumes:
       - homeassistant-config:/config
 
@@ -141,8 +179,19 @@ services:
     network_mode: host
     environment:
       TZ: UTC
+      # Read by the auth_oidc block the seed appends (see above).
+      RASPUTIN_PLATFORM_CLIENT_ID: ${RASPUTIN_PLATFORM_CLIENT_ID}
+      RASPUTIN_PLATFORM_DISCOVERY_URL: ${RASPUTIN_PLATFORM_DISCOVERY_URL}
+    configs:
+      - source: rasputin_ca
+        target: /etc/rasputin/ca.pem
+        mode: 0444
     volumes:
       - homeassistant-config:/config
 
 volumes:
   homeassistant-config:
+
+configs:
+  rasputin_ca:
+    environment: RASPUTIN_PLATFORM_CA_PEM

@@ -4,18 +4,27 @@ package legacybridge
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/geekdojo/rasputin-control-plane/tileschema"
 )
 
 // The sentences the bridges print. Each test matches the start of one, so a
@@ -53,6 +62,9 @@ type bridgeTile struct {
 	// accounts are the database logins the bridge must move, each with the
 	// secret whose platform value it takes.
 	accounts []account
+	// caService is the service the controlplane CA is mounted into, checked
+	// whenever the app reaches its database; empty for a tile without sign-in.
+	caService string
 }
 
 type account struct {
@@ -84,6 +96,7 @@ var immich = bridgeTile{
 	appReady:   regexp.MustCompile(`Finished running migrations`),
 	appRefused: regexp.MustCompile(`password authentication failed for user "immich"`),
 	accounts:   []account{{name: "immich", secret: "db-password"}},
+	caService:  "immich-server",
 }
 
 // stack is one throwaway Compose project for one tile.
@@ -94,6 +107,7 @@ type stack struct {
 	file    string
 	head    string // the shipped compose as the control plane deploys it
 	values  map[string]string
+	caPEM   string // the controlplane CA the platform values carry
 }
 
 func newStack(t *testing.T, bt bridgeTile) *stack {
@@ -108,6 +122,7 @@ func newStack(t *testing.T, bt bridgeTile) *stack {
 		file:    filepath.Join(t.TempDir(), "docker-compose.yml"),
 		head:    withoutPorts(t, renderAsDeployed(text)),
 		values:  map[string]string{},
+		caPEM:   testCAPEM(t),
 	}
 	for _, name := range secretNames(text) {
 		s.values[name] = randomValue(t)
@@ -141,10 +156,51 @@ func randomHex(t *testing.T) string {
 	return hex.EncodeToString(b)
 }
 
-// secretEnv is the environment the agent gives `docker compose up`: one
-// RASPUTIN_SECRET_* variable per token.
+// testCAPEM is a self-signed CA certificate made for one test, standing in
+// for the controlplane CA.
+func testCAPEM(t *testing.T) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "legacybridge test CA"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+// Platform values with sign-in off, as the control plane sends them for an
+// upgraded install (app-sso.md §3.1).
+const (
+	testIssuer = "https://sso.example.test/realms/apps"
+	testAppURL = "https://app.example.test"
+)
+
+// platformEnv is the RASPUTIN_PLATFORM_* values the agent gives every compose
+// call, sign-in off.
+func (s *stack) platformEnv() []string {
+	return []string{
+		tileschema.PlatformSSOEnabledKey + "=false",
+		tileschema.PlatformLocalLoginKey + "=true",
+		tileschema.PlatformIssuerKey + "=" + testIssuer,
+		tileschema.PlatformDiscoveryURLKey + "=" + testIssuer + "/.well-known/openid-configuration",
+		tileschema.PlatformAppURLKey + "=" + testAppURL,
+		tileschema.PlatformClientIDKey + "=app-test",
+		tileschema.PlatformCAPEMKey + "=" + s.caPEM,
+	}
+}
+
+// secretEnv is the environment the agent gives `docker compose up`: the
+// platform values and one RASPUTIN_SECRET_* variable per token.
 func (s *stack) secretEnv() []string {
-	env := os.Environ()
+	env := append(os.Environ(), s.platformEnv()...)
 	for name, v := range s.values {
 		env = append(env, secretEnvName(name)+"="+v)
 	}
@@ -159,9 +215,11 @@ func (s *stack) write(compose string) {
 }
 
 // compose runs docker compose on the project. withSecrets is false for stop
-// and start, which the agent runs without the values.
+// and start, which the agent runs without the secret values; the platform
+// values go on every call.
 func (s *stack) compose(withSecrets bool, args ...string) (string, error) {
 	cmd := exec.Command("docker", append([]string{"compose", "-p", s.project, "-f", s.file}, args...)...)
+	cmd.Env = append(os.Environ(), s.platformEnv()...)
 	if withSecrets {
 		cmd.Env = s.secretEnv()
 	}
@@ -196,6 +254,7 @@ type containerState struct {
 	Config struct {
 		Cmd        []string
 		Entrypoint []string
+		Env        []string
 	}
 	State struct {
 		Status     string
@@ -307,6 +366,27 @@ func (s *stack) appReached(bridge containerState, restarted bool) {
 	}
 	if restarted && app.State.StartedAt.Before(bridge.State.FinishedAt) {
 		s.t.Errorf("%s started at %s, before the bridge finished at %s", s.bt.app, app.State.StartedAt, bridge.State.FinishedAt)
+	}
+	if s.bt.caService != "" { // TC-1030-15
+		s.assertCA(s.bt.caService)
+		if env := s.inspect(s.bt.caService).Config.Env; !slices.Contains(env, "NODE_EXTRA_CA_CERTS=/etc/rasputin/ca.pem") {
+			s.t.Errorf("%s environment lacks NODE_EXTRA_CA_CERTS=/etc/rasputin/ca.pem", s.bt.caService)
+		}
+	}
+}
+
+// assertCA checks the controlplane CA inside svc's container is the PEM the
+// platform values carried, read-only at mode 0444.
+func (s *stack) assertCA(svc string) {
+	s.t.Helper()
+	out, err := exec.Command("docker", "exec", s.containerID(svc), "sh", "-c",
+		"stat -c %a /etc/rasputin/ca.pem && cat /etc/rasputin/ca.pem").CombinedOutput()
+	if err != nil {
+		s.t.Fatalf("read the CA in %s: %v: %s", svc, err, out)
+	}
+	mode, body, _ := strings.Cut(string(out), "\n")
+	if mode != "444" || body != s.caPEM {
+		s.t.Errorf("%s /etc/rasputin/ca.pem: mode %s, same bytes as supplied %v; want mode 444 and the same bytes", svc, mode, body == s.caPEM)
 	}
 }
 

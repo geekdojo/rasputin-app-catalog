@@ -20,7 +20,8 @@
   ],
   "requires": [
     "tile.web-port",
-    "tile.secrets"
+    "tile.secrets",
+    "tile.sso"
   ],
   "volumes": [
     {
@@ -41,5 +42,35 @@
   ],
   "website": "https://github.com/immich-app/immich",
   "icon": "\ud83d\udcf8",
-  "postInstall": "Open it, create your admin account, install the mobile app, and turn on auto-backup. Runs its ML best on the x86 node."
+  "postInstall": "Open it and create your admin account with the same email as your Rasputin account. To let people sign in with their Rasputin account, open Immich's administration settings, turn on OAuth, and paste the sign-in address and client id shown in this app's drawer. Leave the client secret empty, and keep the role claim as immich_role. Leave the mobile redirect override off. Save, then turn password login off. Install the mobile app and turn on auto-backup. Runs its ML best on the x86 node.",
+  "sso": {
+    "claimShape": "role",
+    "delivery": "manual",
+    "client": "public",
+    "pkce": true,
+    "urls": "request",
+    "redirectPaths": [
+      "/auth/login",
+      "/user-settings"
+    ],
+    "nativeRedirects": [
+      "app.immich:///oauth-callback"
+    ],
+    "scopes": [
+      "openid",
+      "email",
+      "profile"
+    ],
+    "role": {
+      "claim": "immich_role",
+      "shape": "string"
+    },
+    "accountKey": "sub",
+    "logout": {
+      "backchannelPath": "/api/oauth/backchannel-logout"
+    },
+    "localCredentials": [
+      "API keys"
+    ]
+  }
 }
