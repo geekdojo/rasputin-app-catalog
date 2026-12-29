@@ -184,6 +184,17 @@ func readV38(t *testing.T, tile string) string {
 	return string(b)
 }
 
+// imageVersionRE matches an image line: the repository, then its tag and
+// digest. A registry's port is not a tag, because a "/" follows it.
+var imageVersionRE = regexp.MustCompile(`(?m)^([ ]+image: [^@\s]*?)(:[^:/@\s]+)?(@sha256:[0-9a-f]+)?$`)
+
+// withoutImageVersions drops the tag and digest from every image line of a
+// compose and keeps the repository. A comparison with a frozen compose then
+// survives Renovate's bumps and still fails when a service runs another image.
+func withoutImageVersions(text string) string {
+	return imageVersionRE.ReplaceAllString(text, "$1")
+}
+
 // haSeed is the home-assistant config seed's shell script in a compose.
 func haSeed(t *testing.T, text string) string {
 	t.Helper()

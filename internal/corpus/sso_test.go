@@ -85,7 +85,8 @@ func TestBuildBundle_RefusesABadCAMount_TC_1030_05(t *testing.T) {
 }
 
 // TC-1030-06: a tile without sign-in and without configs publishes unchanged,
-// and the shipped corpus publishes as the version in VERSION, 39.
+// and the shipped corpus publishes as the version in VERSION: 39,
+// the first with sign-in, or later. The CI version job makes each change raise it.
 // TestBuildBundle_IsDeterministic covers the byte-identical rebuild.
 func TestBuildBundle_SSOCheckLeavesOtherTilesAlone_TC_1030_06(t *testing.T) {
 	root := t.TempDir()
@@ -103,14 +104,14 @@ func TestBuildBundle_SSOCheckLeavesOtherTilesAlone_TC_1030_06(t *testing.T) {
 		t.Fatal(err)
 	}
 	version, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || version != 39 {
-		t.Fatalf("VERSION = %q, want 39", raw)
+	if err != nil || version < 39 {
+		t.Fatalf("VERSION = %q, want 39 or later", raw)
 	}
 	got, err := tileschema.ParseBundle(encodeCorpus(t, shippedCorpus, version))
 	if err != nil {
 		t.Fatalf("the shipped corpus does not publish: %v", err)
 	}
-	if got.Version != 39 {
-		t.Errorf("published version %d, want 39", got.Version)
+	if got.Version != version {
+		t.Errorf("published version %d, want VERSION's %d", got.Version, version)
 	}
 }
