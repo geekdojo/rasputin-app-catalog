@@ -138,6 +138,11 @@ func TestBridgeShape(t *testing.T) {
 			if br.Image == "" || br.Image != db.Image {
 				t.Errorf("bridge image %q differs from the database's %q", br.Image, db.Image)
 			}
+			// A data directory opens only under the PostgreSQL major that wrote
+			// it, so a new major needs a migration, not an image bump.
+			if tc.tile == "immich" && !strings.HasPrefix(db.Image, "ghcr.io/immich-app/postgres:14-") {
+				t.Errorf("database image %q is not PostgreSQL 14", db.Image)
+			}
 			if br.Restart != "no" {
 				t.Errorf("bridge restart = %q, want \"no\"", br.Restart)
 			}

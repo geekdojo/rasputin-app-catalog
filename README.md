@@ -96,7 +96,8 @@ to revert to v37, set a v37-compatible password before reverting.
 **Navidrome** moves to 0.66.0 in catalog v40, which fixes security issues. On its first start it
 converts its database to a new date format, on its own, and keeps your users and playlists.
 **This is one-way:** the version in catalog v39 stops with an error on a converted database. Back
-up the app before you upgrade it. Going back to the previous version needs a restore of that backup.
+up the app before you upgrade it. To go back, revert the app first, then restore that backup: a
+backup restored while 0.66.0 is installed is converted again.
 
 ## Catalog version
 
