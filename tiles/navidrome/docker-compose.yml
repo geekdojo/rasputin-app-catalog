@@ -2,9 +2,14 @@
 # what actually fixes the contents: a tag is mutable at the registry however
 # specific it looks, so the tag here is human-readable sugar and the digest is the
 # pin (ADR-0006 Decision 8).
+#
+# 0.66.0 converts the database to a new date format on its first start, and
+# 0.65.0 exits with an error on a converted one. Reverting the app to its
+# previous version therefore needs a restore of navidrome-data from a backup
+# taken before the upgrade.
 services:
   navidrome:
-    image: deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
+    image: deluan/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f
     restart: unless-stopped
     environment:
       ND_LOGLEVEL: info

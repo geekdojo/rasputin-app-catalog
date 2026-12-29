@@ -97,6 +97,26 @@ func assertNoBackendNames(t *testing.T, text string) {
 	}
 }
 
+// TestWithoutImageVersions checks a version bump is invisible to the v38
+// comparison, and that a different image or any other change is not.
+func TestWithoutImageVersions(t *testing.T) {
+	const old = "    image: registry:5000/org/app:1.2@sha256:aa\n    restart: always\n"
+	for _, tc := range []struct {
+		name, text string
+		same       bool
+	}{
+		{"digest", strings.Replace(old, "sha256:aa", "sha256:bb", 1), true},
+		{"tag and digest", strings.Replace(old, "1.2@sha256:aa", "1.3@sha256:bb", 1), true},
+		{"repository", strings.Replace(old, "org/app", "org/other", 1), false},
+		{"registry", strings.Replace(old, "registry:5000", "registry:5001", 1), false},
+		{"other line", strings.Replace(old, "always", "no", 1), false},
+	} {
+		if got := withoutImageVersions(tc.text) == withoutImageVersions(old); got != tc.same {
+			t.Errorf("%s: compares equal = %v, want %v", tc.name, got, tc.same)
+		}
+	}
+}
+
 // TC-1030-08: the Vaultwarden tile data.
 func TestVaultwardenSSO_TC_1030_08(t *testing.T) {
 	l := loadTile(t, "vaultwarden")
@@ -165,10 +185,11 @@ func TestImmichSSO_TC_1030_10(t *testing.T) {
 	assertCAMountedOnlyOn(t, l.Compose, "immich-server")
 
 	// Against v38: only that environment key, that mount and the top-level
-	// config are added.
-	v38 := readV38(t, "immich")
+	// config are added. Sign-in is what this pins, not image versions, so both
+	// sides are compared without their tags and digests.
+	shipped, v38 := withoutImageVersions(l.Compose), withoutImageVersions(readV38(t, "immich"))
 	var head, old map[string]any
-	if err := yaml.Unmarshal([]byte(l.Compose), &head); err != nil {
+	if err := yaml.Unmarshal([]byte(shipped), &head); err != nil {
 		t.Fatal(err)
 	}
 	if err := yaml.Unmarshal([]byte(v38), &old); err != nil {
@@ -186,8 +207,8 @@ func TestImmichSSO_TC_1030_10(t *testing.T) {
 		body, _, _ := strings.Cut(rest, "\nvolumes:\n")
 		return body
 	}
-	if b := bridge(l.Compose); b == "" || b != bridge(v38) {
-		t.Error("immich-db-bridge is not byte-identical to v38")
+	if b := bridge(shipped); b == "" || b != bridge(v38) {
+		t.Error("immich-db-bridge is not byte-identical to v38, image version aside")
 	}
 
 	assertInOrder(t, l.Tile.PostInstall,
