@@ -99,6 +99,15 @@ converts its database to a new date format, on its own, and keeps your users and
 up the app before you upgrade it. To go back, revert the app first, then restore that backup: a
 backup restored while 0.66.0 is installed is converted again.
 
+**Human System** moves to v1.1.0 in catalog v41: personal reference ranges and intervention
+cycles, including planned cycles. On its first start it adds new tables to its database by itself
+and keeps your records. **This is one-way:** the version in catalog v40 and earlier stops with an
+error on an upgraded database. Before you upgrade, back up the app **and** take an export
+(Settings → Export & import). To go back, revert the app first, then restore that backup. A backup
+restored while v1.1.0 is installed is upgraded again. If the restore does not bring the app back,
+reinstall the app and import the export. The Anthropic API key is not in the export, so set it
+again in Settings after an import.
+
 ## Catalog version
 
 The repo root holds a `VERSION` file containing a single positive integer:

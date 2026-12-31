@@ -5,7 +5,7 @@
 # deploy/docker-compose.yml. deploy/test-tile-secrets.sh does run THIS file, on a
 # throwaway project, to prove the secret handling below end to end.
 #
-#   * `ghcr.io/geekdojo/human-system@sha256:19f290014b8c02912f13a6f69242153c7cc57a223999352375c85f4a708dcb4d` is substituted by .github/workflows/release.yml with the
+#   * `ghcr.io/geekdojo/human-system@sha256:79debf7ca6cb15dc0a5eecd9fa8de212d120817b93041fcfeea68216b66861f8` is substituted by .github/workflows/release.yml with the
 #     digest of the image that release actually pushed. A catalog tile MUST be
 #     digest-pinned: tileschema.validateImagePin refuses a tag reference however
 #     specific the tag looks, because a tag stays mutable at the registry.
@@ -58,7 +58,7 @@
 
 services:
   app:
-    image: ghcr.io/geekdojo/human-system@sha256:19f290014b8c02912f13a6f69242153c7cc57a223999352375c85f4a708dcb4d
+    image: ghcr.io/geekdojo/human-system@sha256:79debf7ca6cb15dc0a5eecd9fa8de212d120817b93041fcfeea68216b66861f8
     restart: unless-stopped
 
     environment:
